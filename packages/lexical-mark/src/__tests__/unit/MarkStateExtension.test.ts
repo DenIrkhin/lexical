@@ -963,6 +963,94 @@ describe('MarkStateExtension', () => {
       }
     });
 
+    test('#9742: a hashtag inserted at the edge of a marked run is not marked when a hashtag becomes text in the same update, like MarkNode', () => {
+      for (const how of ['code', 'batched', 'paste']) {
+        for (const withMarkNode of [false, true]) {
+          const editor = buildEditorFromExtensions(
+            defineExtension({
+              dependencies: [
+                RichTextExtension,
+                HashtagExtension,
+                MarkExtension,
+                ...(withMarkNode ? [] : [MarkStateExtension]),
+              ],
+              name: '[root]',
+            }),
+          );
+          update(editor, () => $init('#x see'));
+          update(editor, () => {
+            const selection = $select(3, 6);
+            if (withMarkNode) {
+              $wrapSelectionInMarkNode(selection, false, 'c1');
+            } else {
+              $addMarkID('c1', selection);
+            }
+          });
+          // "#x" stops matching, and " #tag" is inserted after "see"
+          const $demote = () => {
+            $paragraph().getAllTextNodes()[0].setTextContent('x');
+          };
+          const $insert = () => {
+            const selection = $select(5);
+            if (how === 'paste') {
+              editor.dispatchCommand(PASTE_COMMAND, pasteEvent(' #tag'));
+            } else {
+              selection.insertText(' #tag');
+            }
+          };
+          if (how === 'batched') {
+            // Committed together
+            editor.update($demote);
+            editor.update($insert);
+          } else {
+            update(editor, () => {
+              $demote();
+              $insert();
+            });
+          }
+          expect([how, withMarkNode, tree(editor)]).toEqual([
+            how,
+            withMarkNode,
+            withMarkNode
+              ? 'paragraph("x " mark[c1]("see") " " "#tag")'
+              : 'paragraph("x " "see"[c1] " " "#tag")',
+          ]);
+        }
+      }
+    });
+
+    // #9742 (known limit): when the hashtag that becomes text holds NodeState
+    // of its own (a comment here), text inserted in its paragraph cannot be told
+    // apart from its characters, so the new hashtag takes the comment on "see".
+    // `test.fails` until an update records where those characters went.
+    test.fails(
+      '#9742: the same when the hashtag that becomes text has a comment of its own',
+      () => {
+        const editor = buildEditorFromExtensions(
+          defineExtension({
+            dependencies: [
+              RichTextExtension,
+              HashtagExtension,
+              MarkStateExtension,
+            ],
+            name: '[root]',
+          }),
+        );
+        update(editor, () => $init('#x see'));
+        update(editor, () => {
+          $addMarkID('c2', $select(0, 2));
+          $addMarkID('c1', $select(3, 6));
+        });
+        update(editor, () => {
+          $paragraph().getAllTextNodes()[0].setTextContent('x');
+          $select(5).insertText(' #tag');
+        });
+        expect(tree(editor)).toBe(
+          'paragraph("x"[c2] " " "see"[c1] " " "#tag")',
+        );
+      },
+    );
+
     test('pasted Lexical data keeps its ids after a marked hashtag', () => {
       // Pasted or inserted content with the same ids as the hashtag is not
       // taken for text split off it: its ids are a value of its own, not

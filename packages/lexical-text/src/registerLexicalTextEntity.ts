@@ -223,8 +223,8 @@ function $moveSelectionIntoEntity(
 // own, and no entity made from it (of this registration or another) takes it.
 const splitOffInUpdate = new WeakMap<EditorState, Set<NodeKey>>();
 
-// The keys of the parents of the entities turned into text, by pending
-// editor state, shared by every registration on the editor (see
+// The keys of the parents of the entities with NodeState turned into text, by
+// pending editor state, shared by every registration on the editor (see
 // `$isInsertedText`).
 const demotedInUpdate = new WeakMap<EditorState, Set<NodeKey>>();
 
@@ -242,9 +242,10 @@ function $demotedParents(editor: LexicalEditor): Set<NodeKey> {
 /**
  * Whether the characters [start, end) of `node`, whose text is `text`, were
  * inserted into it in this update, at its start or its end, with no entity
- * turned into text in its parent in this update (whose text may have merged
- * into it): it existed in the committed state, and they are outside the text
- * it shares with its committed version at its start and its end. Such
+ * with NodeState turned into text in its parent in this update (whose text may
+ * have merged into it, and would lose that NodeState if taken for inserted):
+ * it existed in the committed state, and they are outside the text it shares
+ * with its committed version at its start and its end. Such
  * characters have a copy of the node's NodeState (as text inserted into a
  * node does), not NodeState of their own, so an entity made of them does not
  * take it (`MarkStateExtension` does not add text inserted at a comment's
@@ -324,15 +325,16 @@ export function registerLexicalTextEntity<T extends TextNode>(
   };
 
   const $replaceWithSimpleText = (node: TextNode): void => {
-    const parent = node.getParent();
-    if (parent !== null) {
-      $demotedParents(editor).add(parent.getKey());
-    }
     const textNode = $createTextNode(node.getTextContent())
       .setFormat(node.getFormat())
       .setStyle(node.getStyle())
       .setDetail(node.getDetail());
     $carryNodeState(node, textNode);
+    const parent = node.getParent();
+    // @internal access: the NodeState carried to the text, if there was any
+    if (parent !== null && textNode.__state !== undefined) {
+      $demotedParents(editor).add(parent.getKey());
+    }
     node.replace(textNode);
     // The same characters in a plain text node (for collaboration).
     INTERNAL_$recordTextRetype(node, textNode);
